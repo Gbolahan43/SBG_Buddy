@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SBG Buddy — AWS Student Builders Group Assistant</title>
+
+<style>
+  /* ---------------------------------------------------------------
+     1. COLOUR PALETTE (from the SBG flyer)
+     Change these values to re-skin the whole page in one place.
+  ---------------------------------------------------------------- */
+  :root {
+    --bg: #1B1F2A;        /* page background        */
+    --bg-deep: #0B0B0F;   /* header + footer band   */
+    --accent: #FF9900;    /* AWS orange             */
+    --primary: #5E17B8;   /* deep purple            */
+    --secondary: #8B5CF6; /* bright violet          */
+    --soft: #B79CF5;      /* soft lavender          */
+    --panel: #E8E8EA;     /* light panel            */
+    --text: #FFFFFF;      /* main text              */
+    --bot-bubble: #262B38;/* bot bubble background  */
+    --muted: #9AA3B5;     /* secondary text         */
+    --danger: #FF6B6B;    /* error messages         */
+  }
+
+  /* ---------------------------------------------------------------
+     2. RESET + PAGE LAYOUT
+  ---------------------------------------------------------------- */
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh; /* modern mobile browsers handle this better */
+    overflow: hidden; /* the chat window scrolls, not the whole page */
+  }
+
+  /* ---------------------------------------------------------------
+     3. HEADER — dark band with title, tagline and a clear-chat button
+  ---------------------------------------------------------------- */
+  header {
+    background: var(--bg-deep);
+    padding: 14px 18px 10px;
+    flex-shrink: 0;
+    border-bottom: 1px solid rgba(183, 156, 245, 0.18);
+  }
+
+  .header-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .logo {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, var(--primary), var(--secondary));
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+    flex-shrink: 0;
+    box-shadow: 0 4px 14px rgba(139, 92, 246, 0.35);
+  }
+
+  .titles { flex: 1; min-width: 0; }
+
+  header h1 {
+    margin: 0;
+    font-size: 1.18rem;
+    letter-spacing: 0.2px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  header h1 .accent { color: var(--accent); } /* the word "Buddy" */
+
+  header .tagline {
+    margin: 2px 0 0;
+    font-size: 0.78rem;
+    color: var(--soft);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .clear-btn {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid rgba(154, 163, 181, 0.35);
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 0.75rem;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.15s, border-color 0.15s;
+  }
+
+  .clear-btn:hover { color: var(--soft); border-color: var(--soft); }
+
+  /* ---------------------------------------------------------------
+     4. MODE SWITCHER — the three buttons under the header
+  ---------------------------------------------------------------- */
+  .mode-bar {
+    display: flex;
+    gap: 6px;
+    margin-top: 12px;
+    max-width: 780px;
+    margin-left: auto;
+    margin-right: auto;
+    background: #171B25;
+    border: 1px solid rgba(154, 163, 181, 0.22);
+    border-radius: 14px;
+    padding: 4px;
+  }
+
+  .mode {
+    flex: 1 1 0;
+    min-width: 0;
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    border-radius: 10px;
+    padding: 9px 6px;
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+  }
+
+  .mode:hover:not(.active) { color: var(--soft); }
+
+  .mode.active {
+    background: linear-gradient(135deg, var(--primary), var(--secondary));
+    color: #FFFFFF;
+    box-shadow: 0 3px 12px rgba(139, 92, 246, 0.40);
+  }
+
+  /* Small line explaining what the current mode does */
+  .mode-hint {
+    max-width: 780px;
+    margin: 7px auto 0;
+    text-align: center;
+    font-size: 0.72rem;
+    color: var(--muted);
+    min-height: 1em;
+  }
+
+  /* ---------------------------------------------------------------
+     5. CHAT WINDOW — scrolls on its own
+  ---------------------------------------------------------------- */
+  main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 16px 8px;
+    scroll-behavior: smooth;
+  }
+
+  .chat {
+    max-width: 780px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /* Each message row */
+  .msg {
+    max-width: 82%;
+    padding: 11px 15px;
+    font-size: 0.94rem;
+    line-height: 1.5;
+    border-radius: 18px;
+    white-space: pre-wrap;   /* keeps line breaks from the model */
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+    animation: pop 0.18s ease-out;
+  }
+
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Bot messages sit on the left in a dark grey bubble */
+  .msg.bot {
+    align-self: flex-start;
+    background: var(--bot-bubble);
+    border-bottom-left-radius: 6px;
+    border: 1px solid rgba(183, 156, 245, 0.10);
+  }
+
+  /* User messages sit on the right in orange */
+  .msg.user {
+    align-self: flex-end;
+    background: var(--accent);
+    color: #1B1F2A;
+    font-weight: 500;
+    border-bottom-right-radius: 6px;
+  }
+
+  /* Friendly error bubble */
+  .msg.error {
+    align-self: flex-start;
+    background: rgba(255, 107, 107, 0.10);
+    border: 1px solid rgba(255, 107, 107, 0.45);
+    color: #FFC9C9;
+    border-bottom-left-radius: 6px;
+  }
+
+  /* Label above the welcome message, e.g. "SBG BUDDY · LEARN MODE" */
+  .bot-label {
+    align-self: flex-start;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: -6px;
+    padding-left: 6px;
+  }
+
+  /* A quiet system line inside the chat, e.g. "Switched to Learn mode" */
+  .sys-note {
+    align-self: center;
+    font-size: 0.7rem;
+    color: var(--muted);
+    background: rgba(183, 156, 245, 0.08);
+    border: 1px solid rgba(183, 156, 245, 0.18);
+    border-radius: 999px;
+    padding: 5px 12px;
+    animation: pop 0.18s ease-out;
+  }
+
+  /* ---------------------------------------------------------------
+     6. TYPING INDICATOR (three bouncing dots)
+  ---------------------------------------------------------------- */
+  .typing {
+    align-self: flex-start;
+    background: var(--bot-bubble);
+    border-radius: 18px;
+    border-bottom-left-radius: 6px;
+    padding: 14px 18px;
+    display: none; /* shown by JavaScript */
+    gap: 5px;
+    max-width: 780px;
+    margin: 8px auto 0;
+    border: 1px solid rgba(183, 156, 245, 0.10);
+  }
+
+  .typing.visible { display: flex; }
+
+  .typing span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--soft);
+    animation: bounce 1.1s infinite ease-in-out;
+  }
+
+  .typing span:nth-child(2) { animation-delay: 0.15s; }
+  .typing span:nth-child(3) { animation-delay: 0.3s; }
+
+  @keyframes bounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+    30%           { transform: translateY(-5px); opacity: 1; }
+  }
+
+  /* ---------------------------------------------------------------
+     7. SUGGESTED QUESTION CHIPS
+  ---------------------------------------------------------------- */
+  .chips-wrap {
+    max-width: 780px;
+    margin: 4px auto 10px;
+    padding: 0 16px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .chip {
+    background: rgba(94, 23, 184, 0.28);
+    color: #EDE7FF;
+    border: 1px solid rgba(139, 92, 246, 0.55);
+    border-radius: 999px;
+    padding: 8px 14px;
+    font-size: 0.8rem;
+    line-height: 1.25;
+    text-align: center;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s, border-color 0.15s;
+  }
+
+  .chip:hover { background: rgba(139, 92, 246, 0.38); border-color: var(--secondary); }
+  .chip:active { transform: scale(0.97); }
+  .chip:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* ---------------------------------------------------------------
+     8. INPUT BAR
+  ---------------------------------------------------------------- */
+  .composer {
+    flex-shrink: 0;
+    background: var(--bg-deep);
+    border-top: 1px solid rgba(183, 156, 245, 0.18);
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .composer-inner {
+    max-width: 780px;
+    margin: 0 auto;
+    display: flex;
+    gap: 10px;
+  }
+
+  #questionInput {
+    flex: 1;
+    min-width: 0;
+    background: #171B25;
+    border: 1px solid rgba(154, 163, 181, 0.30);
+    border-radius: 14px;
+    padding: 13px 16px;
+    color: var(--text);
+    font-size: 0.95rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  #questionInput::placeholder { color: #6E7688; }
+
+  #questionInput:focus {
+    border-color: var(--secondary);
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+  }
+
+  #questionInput:disabled { opacity: 0.5; }
+
+  #sendBtn {
+    background: var(--accent);
+    color: #1B1F2A;
+    border: none;
+    border-radius: 14px;
+    padding: 0 22px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: filter 0.15s, transform 0.1s;
+  }
+
+  #sendBtn:hover { filter: brightness(1.08); }
+  #sendBtn:active { transform: scale(0.98); }
+  #sendBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Small print under the input */
+  .footnote {
+    max-width: 780px;
+    margin: 8px auto 0;
+    text-align: center;
+    font-size: 0.68rem;
+    color: #5E6678;
+  }
+
+  /* ---------------------------------------------------------------
+     9. FOOTER BAND
+  ---------------------------------------------------------------- */
+  footer {
+    flex-shrink: 0;
+    background: var(--bg-deep);
+    padding: 8px 16px;
+    text-align: center;
+    font-size: 0.68rem;
+    color: #5E6678;
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
+  }
+
+  footer .dot { color: var(--accent); }
+
+  /* ---------------------------------------------------------------
+     10. SMALL SCREENS
+  ---------------------------------------------------------------- */
+  @media (max-width: 520px) {
+    header { padding: 12px 14px 8px; }
+    .header-row { gap: 10px; }
+    header h1 { font-size: 1.05rem; }
+    header .tagline { font-size: 0.72rem; }
+    .logo { width: 36px; height: 36px; font-size: 18px; }
+    .clear-btn { padding: 6px 10px; font-size: 0.7rem; }
+    .mode-bar { margin-top: 10px; gap: 4px; padding: 3px; }
+    .mode { font-size: 0.74rem; padding: 8px 4px; }
+    .mode-hint { font-size: 0.66rem; }
+    .msg { max-width: 88%; font-size: 0.92rem; }
+    main { padding: 14px 12px 4px; }
+    .typing { margin-left: 12px; margin-right: 12px; }
+    .chips-wrap { padding: 0 12px; gap: 6px; }
+    /* Two chips per row on phones instead of four stacked rows */
+    .chip {
+      flex: 1 1 calc(50% - 3px);
+      min-width: 0;
+      font-size: 0.72rem;
+      padding: 8px 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .composer { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+    #sendBtn { padding: 0 18px; }
+    footer { display: none; } /* save space on phones */
+  }
+
+  /* Very small phones: one chip per row */
+  @media (max-width: 360px) {
+    .chip { flex: 1 1 100%; }
+  }
+
+  /* Respect users who prefer less motion */
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+    main { scroll-behavior: auto; }
+  }
+</style>
+</head>
+
+<body>
+
+  <!-- ============================================================
+       HEADER
+       Change the title and tagline here to make it your own.
+  ============================================================= -->
+  <header>
+    <div class="header-row">
+      <div class="logo" aria-hidden="true">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M7 18h9.5a3.5 3.5 0 0 0 .4-6.98A5.5 5.5 0 0 0 6.3 9.3A4.35 4.35 0 0 0 7 18Z"
+                fill="#FFFFFF" fill-opacity="0.95"/>
+        </svg>
+      </div>
+      <div class="titles">
+        <h1>SBG <span class="accent">Buddy</span></h1>
+        <p class="tagline">Your AI guide to the AWS Student Builders Group</p>
+      </div>
+      <button class="clear-btn" id="clearBtn" type="button" title="Start a new conversation">
+        New chat
+      </button>
+    </div>
+
+    <!-- ==========================================================
+         MODE SWITCHER — three ways to use the same assistant.
+         The chosen mode is sent to Lambda as "mode": "ask"|"learn"|"quiz".
+         Each button carries its label and description in data- attributes.
+    =========================================================== -->
+    <div class="mode-bar" id="modeBar" role="tablist" aria-label="Assistant mode">
+      <button class="mode active" type="button" data-mode="ask"
+              role="tab" aria-selected="true">Ask SBG</button>
+      <button class="mode" type="button" data-mode="learn"
+              role="tab" aria-selected="false">Learn</button>
+      <button class="mode" type="button" data-mode="quiz"
+              role="tab" aria-selected="false">Quiz me</button>
+    </div>
+    <p class="mode-hint" id="modeHint"></p>
+  </header>
+
+  <!-- ============================================================
+       CHAT WINDOW
+  ============================================================= -->
+  <main id="chatWindow" aria-live="polite">
+    <div class="chat" id="chat"></div>
+    <div class="typing" id="typing" aria-label="SBG Buddy is typing">
+      <span></span><span></span><span></span>
+    </div>
+  </main>
+
+  <!-- ============================================================
+       SUGGESTED QUESTION CHIPS
+       The four buttons are rebuilt by JavaScript every time the
+       mode changes, using the CHIPS table in the script below.
+  ============================================================= -->
+  <div class="chips-wrap" id="chips"></div>
+
+  <!-- ============================================================
+       INPUT BAR
+  ============================================================= -->
+  <div class="composer">
+    <div class="composer-inner">
+      <input
+        id="questionInput"
+        type="text"
+        placeholder="Ask about the SBG…"
+        autocomplete="off"
+        maxlength="1000"
+        aria-label="Your question"
+      />
+      <button id="sendBtn" type="button">Send</button>
+    </div>
+    <p class="footnote">Powered by Amazon Bedrock · Answers may be general — confirm details with a mentor.</p>
+  </div>
+
+  <footer>
+    Built at the Ilorin AWS Build Session <span class="dot">·</span> Amazon S3 + Lambda + Bedrock
+  </footer>
+
+<script>
+/* ================================================================
+   SBG BUDDY — front-end logic
+   Everything below is plain JavaScript. No libraries, no build step.
+   ================================================================ */
+
+/* ----------------------------------------------------------------
+   STEP 1: PASTE YOUR LAMBDA FUNCTION URL HERE.
+   It looks like:
+   https://abcdefghijklmnop.lambda-url.eu-west-1.on.aws/
+   Keep the quotes and the semicolon.
+---------------------------------------------------------------- */
+const API_URL = "https://m46tva57vxywk3k7icuzqwpe6q0jdhvn.lambda-url.us-east-1.on.aws/";
+
+/* ----------------------------------------------------------------
+   STEP 2: SETTINGS you might want to tweak
+---------------------------------------------------------------- */
+const MAX_HISTORY = 10;           // how many past messages we send to Lambda
+const REQUEST_TIMEOUT_MS = 30000; // give Bedrock up to 30 seconds
+
+/* ----------------------------------------------------------------
+   STEP 3: THE THREE MODES — this is the heart of the app.
+   "mode" values must match the keys in PROMPTS in lambda_function.py.
+   Change the greeting, chips, hint and placeholder here and the whole
+   page follows — no other edit needed.
+---------------------------------------------------------------- */
+const MODES = {
+  ask: {
+    label: "Ask SBG",
+    hint: "Ask about the SBG — what it is, how to join, events, and getting started with AWS.",
+    placeholder: "Ask about the SBG…",
+    greeting:
+      "Hi! I'm SBG Buddy.\n" +
+      "I can tell you about the AWS Student Builders Group — what it is, " +
+      "how to join, upcoming events, and how to get started with AWS.\n" +
+      "What would you like to know?",
+    chips: [
+      "What is the AWS SBG?",
+      "How do I join the SBG?",
+      "What events are coming up?",
+      "How do I get started with AWS?"
+    ]
+  },
+  learn: {
+    label: "Learn",
+    hint: "Pick a service and I'll explain it with a simple analogy, an example, and something to try.",
+    placeholder: "Ask about S3, Lambda, IAM, Bedrock…",
+    greeting:
+      "Learn mode\n" +
+      "Ask me about any AWS service or cloud concept and I'll break it down into " +
+      "what it is, an everyday analogy, a tiny example, and something you can try.\n" +
+      "What do you want to understand?",
+    chips: [
+      "Explain Amazon S3 simply",
+      "What is AWS Lambda?",
+      "What does IAM do?",
+      "What is Amazon Bedrock?"
+    ]
+  },
+  quiz: {
+    label: "Quiz me",
+    hint: "I'll ask one Cloud Practitioner question at a time, mark your answer and explain it.",
+    placeholder: "Type A, B, C or D — or say “next”…",
+    greeting:
+      "Quiz mode\n" +
+      "I'll ask you one beginner AWS question at a time. Answer with A, B, C or D, " +
+      "and I'll tell you if you're right and why.\n" +
+      "Ready? Tap “Start the quiz” or say “next”.",
+    chips: [
+      "Start the quiz",
+      "Give me an S3 question",
+      "Test me on Lambda",
+      "Ask a Cloud Practitioner question"
+    ]
+  }
+};
+
+/* The mode the page starts in */
+let currentMode = "ask";
+
+/* ----------------------------------------------------------------
+   STEP 4: GRAB THE ELEMENTS WE NEED FROM THE PAGE
+---------------------------------------------------------------- */
+const chatEl     = document.getElementById("chat");
+const typingEl   = document.getElementById("typing");
+const inputEl    = document.getElementById("questionInput");
+const sendBtn    = document.getElementById("sendBtn");
+const chipsWrap  = document.getElementById("chips");
+const clearBtn   = document.getElementById("clearBtn");
+const chatWindow = document.getElementById("chatWindow");
+const modeBar    = document.getElementById("modeBar");
+const modeHint   = document.getElementById("modeHint");
+
+/* ----------------------------------------------------------------
+   STEP 5: THE CONVERSATION MEMORY
+   Lambda does not remember anything between requests, so the page
+   keeps the last few messages and sends them along each time.
+   Each item looks like: { role: "user" | "assistant", text: "..." }
+---------------------------------------------------------------- */
+let history = [];
+
+/* True while a request is in flight (stops double-sends) */
+let isBusy = false;
+
+/* ----------------------------------------------------------------
+   STEP 6: SMALL UI HELPERS
+---------------------------------------------------------------- */
+
+/* Add one message bubble to the chat window */
+function addMessage(role, text) {
+  const el = document.createElement("div");
+  el.className = "msg " + role;      // "msg user", "msg bot" or "msg error"
+  el.textContent = text;              // textContent keeps user input safe
+  chatEl.appendChild(el);
+  scrollToBottom();
+  return el;
+}
+
+function addUser(text) { return addMessage("user", text); }
+function addBot(text)  { return addMessage("bot", text); }
+function addError(text) {
+  return addMessage("error", "⚠ " + text);
+}
+
+/* A quiet centred line, used when the mode changes mid-conversation */
+function addSystemNote(text) {
+  const el = document.createElement("div");
+  el.className = "sys-note";
+  el.textContent = text;
+  chatEl.appendChild(el);
+  scrollToBottom();
+  return el;
+}
+
+/* Keep the newest message in view */
+function scrollToBottom() {
+  chatWindow.scrollTop = chatWindow.scrollHeight;
+}
+
+/* Show or hide the three-dot typing indicator */
+function setTyping(visible) {
+  typingEl.classList.toggle("visible", visible);
+  if (visible) scrollToBottom();
+}
+
+/* Lock the UI while waiting for an answer */
+function setBusy(busy) {
+  isBusy = busy;
+  inputEl.disabled = busy;
+  sendBtn.disabled = busy;
+  chipsWrap.querySelectorAll(".chip").forEach(function (chip) {
+    chip.disabled = busy;
+  });
+  modeBar.querySelectorAll(".mode").forEach(function (btn) {
+    btn.disabled = busy;
+  });
+  if (!busy) inputEl.focus();
+}
+
+/* Remember a message, keeping only the last MAX_HISTORY entries */
+function remember(role, text) {
+  history.push({ role: role, text: text });
+  if (history.length > MAX_HISTORY) {
+    history = history.slice(-MAX_HISTORY);
+  }
+}
+
+/* ----------------------------------------------------------------
+   STEP 7: MODE HANDLING
+---------------------------------------------------------------- */
+
+/* The welcome bubble (label + greeting for the current mode) */
+function showWelcome() {
+  const label = document.createElement("div");
+  label.className = "bot-label";
+  label.textContent = "SBG Buddy · " + MODES[currentMode].label + " mode";
+  chatEl.appendChild(label);
+  addBot(MODES[currentMode].greeting);
+}
+
+/* Rebuild the four chips to match the current mode */
+function renderChips() {
+  chipsWrap.innerHTML = ""; // safe: we only ever put our own text in here
+  MODES[currentMode].chips.forEach(function (question) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chip";
+    btn.setAttribute("data-question", question);
+    btn.textContent = question;
+    btn.disabled = isBusy;
+    chipsWrap.appendChild(btn);
+  });
+}
+
+/* Paint the active button in the mode bar */
+function paintModeBar() {
+  modeBar.querySelectorAll(".mode").forEach(function (btn) {
+    const isActive = btn.getAttribute("data-mode") === currentMode;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
+  });
+  modeHint.textContent = MODES[currentMode].hint;
+  inputEl.placeholder = MODES[currentMode].placeholder;
+}
+
+/* Switch mode: reset the conversation so personas don't get mixed up */
+function setMode(mode) {
+  if (!MODES[mode] || mode === currentMode || isBusy) return;
+
+  currentMode = mode;
+  paintModeBar();
+  renderChips();
+
+  // Start fresh: a quiz transcript makes no sense inside the tutor persona
+  chatEl.innerHTML = "";
+  history = [];
+  showWelcome();
+
+  // Tell the user what just happened, without pretending it's a bot reply
+  addSystemNote("Switched to " + MODES[mode].label + " mode — new conversation started");
+  inputEl.value = "";
+  inputEl.focus();
+}
+
+/* Start over without changing mode: used by the "New chat" button */
+function resetChat() {
+  chatEl.innerHTML = "";
+  history = [];
+  showWelcome();
+  renderChips();
+  inputEl.value = "";
+  inputEl.focus();
+}
+
+/* ----------------------------------------------------------------
+   STEP 8: SEND A QUESTION
+---------------------------------------------------------------- */
+
+/* Returns true if the API_URL is still the placeholder */
+function apiUrlMissing() {
+  return !API_URL || API_URL.indexOf("PASTE_YOUR") !== -1;
+}
+
+async function sendMessage(rawText) {
+  const text = (rawText || "").trim();
+
+  // Ignore empty messages and anything typed while a request is running
+  if (!text || isBusy) return;
+
+  // Friendly setup hint if index.html was not configured yet
+  if (apiUrlMissing()) {
+    addUser(text);
+    addError(
+      "This page is not connected to its Lambda function yet. " +
+      "Open index.html and paste your Function URL into API_URL."
+    );
+    return;
+  }
+
+  // 1. Show the user's message straight away
+  addUser(text);
+  remember("user", text);
+
+  // 2. Clear the box and lock the UI
+  inputEl.value = "";
+  setBusy(true);
+  setTyping(true);
+
+  // 3. Build the request body. Lambda expects { mode, messages: [...] }
+  const body = JSON.stringify({
+    mode: currentMode,
+    messages: history
+  });
+
+  // 4. Timeout guard so the page never waits forever
+  const controller = new AbortController();
+  const timer = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body,
+      signal: controller.signal
+    });
+
+    clearTimeout(timer);
+
+    if (!response.ok) {
+      throw new Error("HTTP " + response.status);
+    }
+
+    const data = await response.json();
+    const reply = (data && data.reply) ? String(data.reply).trim() : "";
+
+    if (!reply) {
+      throw new Error("Empty reply");
+    }
+
+    setTyping(false);
+    addBot(reply);
+    remember("assistant", reply);
+
+  } catch (err) {
+    // Any failure ends up here: network, timeout, 500, bad JSON…
+    clearTimeout(timer);
+    setTyping(false);
+    console.error("SBG Buddy request failed:", err);
+
+    const message = (err && err.name === "AbortError")
+      ? "That took too long, so I stopped waiting. Please check your connection and try again."
+      : "Sorry, I couldn't reach my brain just now. Please try again in a moment, or ask a mentor to check the Lambda URL.";
+
+    addError(message);
+
+  } finally {
+    // Whatever happened, give the page back to the user
+    setBusy(false);
+  }
+}
+
+/* ----------------------------------------------------------------
+   STEP 9: WIRE UP THE CONTROLS
+---------------------------------------------------------------- */
+
+/* Send button */
+sendBtn.addEventListener("click", function () {
+  sendMessage(inputEl.value);
+});
+
+/* Enter key sends */
+inputEl.addEventListener("keydown", function (e) {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage(inputEl.value);
+  }
+});
+
+/* Chips: fill the input, then send immediately */
+chipsWrap.addEventListener("click", function (e) {
+  const chip = e.target.closest(".chip");
+  if (!chip || chip.disabled) return;
+  const question = chip.getAttribute("data-question");
+  inputEl.value = question;
+  sendMessage(question);
+});
+
+/* Mode buttons */
+modeBar.addEventListener("click", function (e) {
+  const btn = e.target.closest(".mode");
+  if (!btn) return;
+  setMode(btn.getAttribute("data-mode"));
+});
+
+/* New chat button */
+clearBtn.addEventListener("click", resetChat);
+
+/* ----------------------------------------------------------------
+   STEP 10: START THE PAGE
+---------------------------------------------------------------- */
+paintModeBar();
+renderChips();
+showWelcome();
+inputEl.focus();
+</script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a63c39ea0e4c71a5',t:'MTc5NjIzNDM3NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a63c39ea0e4c71a5',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
